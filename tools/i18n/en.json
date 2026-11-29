@@ -1359,5 +1359,16 @@
  "последних записей. Ключи и токены не записываются. Дамп можно посмотреть, скопировать или отправить файлом в другое приложение (как копию базы). После перезапуска приложения записи очищаются.": "latest entries. Keys and tokens are not recorded. The dump can be viewed, copied or sent as a file to another app (like a backup). The entries are cleared when the app restarts.",
  "Отправить файл": "Send file",
  "Каталог игр: дамп отладки": "Game catalog: debug dump",
- "Отправить дамп отладки": "Send debug dump"
+ "Отправить дамп отладки": "Send debug dump",
+ "Проверить полноту:": "Check completeness:",
+ "Все (": "All (",
+ "Только проверенные вручную (": "Only checked manually (",
+ "отмеченные как полные": "marked as complete",
+ "Только проверенные автоматически (": "Only checked automatically (",
+ "уже есть результат проверки в IGDB": "already has an IGDB check result",
+ "Все непроверенные (": "All unchecked (",
+ "без отметки и без результата проверки": "no mark and no check result",
+ "В этой группе пусто": "This group is empty",
+ "серии": "series",
+ "франшизы": "franchises"
 }

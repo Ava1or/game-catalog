@@ -1183,10 +1183,24 @@ function serDrawProg() {
   if (el) el.textContent = serProgText();
   if (b) btnLbl(b, A.run ? 'Stop' : 'Completeness');
 }
+// какие серии или франшизы проверять на полноту: все, отмеченные вручную («полная»), уже проверенные автоматически, ещё не проверенные
+async function pickCheckScope(names, okMap, chkMap, what) {
+  const k = n => serKey(n), man = names.filter(n => okMap[k(n)]), aut = names.filter(n => chkMap[k(n)]), unc = names.filter(n => !okMap[k(n)] && !chkMap[k(n)]);
+  if (typeof window !== 'undefined' && window.__scopeHook) { const r = window.__scopeHook(names, man, aut, unc); if (r) return r === 'man' ? man : r === 'aut' ? aut : r === 'unc' ? unc : names; }
+  const r = await choose({ title: 'Check completeness: ' + what, items: [
+    { id: 'all', label: 'All (' + names.length + ')' },
+    { id: 'man', label: 'Only checked manually (' + man.length + ')', sub: 'marked as complete' },
+    { id: 'aut', label: 'Only checked automatically (' + aut.length + ')', sub: 'already has an IGDB check result' },
+    { id: 'unc', label: 'All unchecked (' + unc.length + ')', sub: 'no mark and no check result' }] });
+  if (!r) return null; const list = r === 'man' ? man : r === 'aut' ? aut : r === 'unc' ? unc : names;
+  if (!list.length) { toast('This group is empty'); return null; }
+  return list;
+}
 async function serCheckAll() {
   const A0 = S.serAll; if (A0 && A0.run) { A0.run = false; return; }
   if (!PROV.igdb.ready()) return toast('IGDB is unavailable: check the keys or the local server in the settings');
-  const names = Array.from(seriesGroups().keys()).filter(Boolean); if (!names.length) return toast('No series yet');
+  const all = Array.from(seriesGroups().keys()).filter(Boolean); if (!all.length) return toast('No series yet');
+  const names = await pickCheckScope(all, serMap('serOk'), serMap('serChk'), 'series'); if (!names) return;
   const A = S.serAll = { run: true, done: 0, total: names.length, bad: 0, msg: '' }; serDrawProg();
   for (const n of names) {
     if (!A.run) break;
@@ -1591,7 +1605,8 @@ function frDrawProg() {
 async function frCheckAll() {
   const A0 = S.frAll; if (A0 && A0.run) { A0.run = false; return; }
   if (!PROV.igdb.ready()) return toast('IGDB is unavailable: check the keys or the local server in the settings');
-  const names = Array.from(franchiseGroups().keys()).filter(Boolean); if (!names.length) return toast('No franchises yet');
+  const all = Array.from(franchiseGroups().keys()).filter(Boolean); if (!all.length) return toast('No franchises yet');
+  const names = await pickCheckScope(all, serMap('frOk'), serMap('frChk'), 'franchises'); if (!names) return;
   const A = S.frAll = { run: true, done: 0, total: names.length, bad: 0, msg: '' }; frDrawProg();
   for (const n of names) {
     if (!A.run) break;

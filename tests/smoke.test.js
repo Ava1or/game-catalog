@@ -595,7 +595,10 @@ const L = require('../www/app.js');
     S.search.kind = 'games'; S.search.cols = []; S.search.chk = null; S.search.mode = 'search';
     // вкладка серий: кнопка проверки и бейджи
     S.tab = 'series'; G.render(); need(G.seriesTilesHtml().includes('serbd'), 'бейдж на плитке серии');
-    await G.serCheckAll(); S.tab = 'library'; G.render();
+    { let seen = null; global.__scopeHook = (n, man, aut, unc) => { seen = [n.length, man.length, aut.length, unc.length]; return 'all'; };
+      await G.serCheckAll(); need(seen && seen[0] > 0 && seen[3] <= seen[0], 'выбор набора серий для проверки полноты');
+      global.__scopeHook = () => 'unc'; await G.serCheckAll(); delete global.__scopeHook; }
+    S.tab = 'library'; G.render();
   });
   await step('карточка серии: состав, навигация назад, проверка названия, перенос игр', async () => {
     const need = (c, m) => { if (!c) throw new Error(m); };

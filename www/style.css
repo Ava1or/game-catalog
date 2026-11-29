@@ -886,3 +886,6 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .top .hdr2 .tools .ib{min-width:34px;height:34px;padding:0 6px}
 .kswitch{white-space:nowrap}.kswitch .p{font-size:13px;padding:4px 10px}
 #hintTip{position:fixed;z-index:80;max-width:min(78vw,320px);background:#25252d;color:#fff;border:1px solid var(--line);border-radius:9px;padding:6px 10px;font-size:12px;line-height:1.3;box-shadow:0 4px 14px rgba(0,0,0,.5);pointer-events:none}
+
+/* последняя открытая серия или франшиза: серая подсветка плитки или строки, как в каталоге */
+.tile.last,.lrow.last{background-image:linear-gradient(rgba(150,150,160,.32),rgba(150,150,160,.32))}

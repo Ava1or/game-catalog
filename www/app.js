@@ -876,7 +876,8 @@ const yearOfD = d => d._src === 'rawg' ? (d.released ? +d.released.slice(0, 4) :
 const scList = name => { const k = serKey(name); return S.games.filter(g => g.series && serKey(g.series) === k).sort((a, b) => (+a.year || 9999) - (+b.year || 9999) || (a.added || 0) - (b.added || 0) || String(a.name).localeCompare(String(b.name), LOC)); };
 function serMigrate(a, b) { const ka = serKey(a), kb = serKey(b); if (ka === kb) return; ['serOk', 'serCol', 'serChk', 'serIgnore'].forEach(m => { const o = serMap(m); if (o[ka] !== undefined) { if (o[kb] === undefined) o[kb] = o[ka]; delete o[ka]; } }); }
 function serInLibrary(name) { Object.assign(S.set.f, { q: '', years: [], genres: [], platforms: [], series: [name], franchise: [], collections: [], props: [], addedFrom: '', addedTo: '', seriesMode: '', franchiseMode: '', maxTime: 0, done: '', minRating: 0 }); saveSet(); S.retGame = null; S.tab = 'library'; render(); }
-function openSerCard(name) { S.serCard = { name, sel: new Set(), selMode: false }; closeSheet(); S.tab = 'sercard'; render(); const b = $('#scBody'); if (b) b.scrollTop = 0; }
+function focusSerLast() { const el = $('#view .tile.last, #view .lrow.last'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); } // возврат из карточки серии/франшизы: список встаёт на последнюю открытую запись
+function openSerCard(name) { S.lastSer = name; S.serCard = { name, sel: new Set(), selMode: false }; closeSheet(); S.tab = 'sercard'; render(); const b = $('#scBody'); if (b) b.scrollTop = 0; }
 async function serRenameAll(name, n, noSnap) { // переименовать серию у всех игр (если такая серия уже есть, игры объединяются с ней)
   const games = scList(name), f = S.set.f, snap = noSnap ? null : takeSnap(); n = serKey(n) === serKey(name) ? String(n).trim() : canonSeries(n);
   for (const g of games) g.series = n; await saveGames(games); f.series = f.series.map(x => x === name ? n : x); serMigrate(name, n);
@@ -1306,7 +1307,7 @@ async function dbgGameDump(idOrName) { // сырые данные игры из 
 const fcList = name => { const k = serKey(name); return S.games.filter(g => g.franchise && serKey(g.franchise) === k).sort((a, b) => (+a.year || 9999) - (+b.year || 9999) || (a.added || 0) - (b.added || 0) || String(a.name).localeCompare(String(b.name), LOC)); };
 function frMigrate(a, b) { const ka = serKey(a), kb = serKey(b); if (ka === kb) return; ['frOk', 'frCol', 'frChk', 'frIgnore'].forEach(m => { const o = serMap(m); if (o[ka] !== undefined) { if (o[kb] === undefined) o[kb] = o[ka]; delete o[ka]; } }); }
 function frInLibrary(name) { Object.assign(S.set.f, { q: '', years: [], genres: [], platforms: [], series: [], franchise: [name], collections: [], props: [], addedFrom: '', addedTo: '', seriesMode: '', franchiseMode: '', maxTime: 0, done: '', minRating: 0 }); saveSet(); S.retGame = null; S.tab = 'library'; render(); }
-function openFrCard(name) { S.frCard = { name, sel: new Set(), selMode: false }; closeSheet(); S.tab = 'frcard'; render(); const b = $('#fcBody'); if (b) b.scrollTop = 0; }
+function openFrCard(name) { S.lastFr = name; S.frCard = { name, sel: new Set(), selMode: false }; closeSheet(); S.tab = 'frcard'; render(); const b = $('#fcBody'); if (b) b.scrollTop = 0; }
 async function frRenameAll(name, n, noSnap) { // переименовать франшизу у всех игр (если такая франшиза уже есть, игры объединяются с ней)
   const games = fcList(name), f = S.set.f, snap = noSnap ? null : takeSnap(); n = serKey(n) === serKey(name) ? String(n).trim() : canonFranchise(n);
   for (const g of games) g.franchise = n; await saveGames(games); f.franchise = f.franchise.map(x => x === name ? n : x); frMigrate(name, n);
@@ -1637,7 +1638,7 @@ function franchiseTilesHtml() {
     const la = m.get(a), lb = m.get(b), r = kind === 'count' ? la.length - lb.length : kind === 'pct' ? donePct(la) - donePct(lb) || la.length - lb.length : kind === 'miss' ? frMiss(a) - frMiss(b) : alpha(a, b);
     return r ? (desc ? -r : r) : alpha(a, b);
   });
-  const mk = (key, list, menu) => entryHtml('series', { act: 'frOpen', attr: 'name', key, name: key || 'Без франшиз', count: list.length, games: list, color: '', covers: list.filter(x => x.hasCover || x.coverUrl).slice(0, 4).map(coverSrc).filter(Boolean), lpm: 'ser', badge: key ? frBadge(key) : '' });
+  const mk = (key, list, menu) => entryHtml('series', { act: 'frOpen', attr: 'name', key, name: key || 'Без франшиз', count: list.length, games: list, color: '', covers: list.filter(x => x.hasCover || x.coverUrl).slice(0, 4).map(coverSrc).filter(Boolean), lpm: 'ser', badge: key ? frBadge(key) : '', last: !!key && key === S.lastFr });
   return ((!q || 'без франшиз'.includes(q)) ? mk('', none, false) : '') + names.map(n => mk(n, m.get(n), true)).join('') || '<p class="hint">Ничего не найдено</p>';
 }
 function viewFranchises() {
@@ -2156,7 +2157,7 @@ function renderAlpha() {
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', () => { if (S.tab === 'library') renderAlpha(); });
 function libScroll() { // дорисовываем, пока конец списка близко
   const el = $('#libBody'); if (!el || !el.clientHeight) return;
-  let guard = 0; while (S.libN < S.entries.length && el.scrollTop + el.clientHeight > el.scrollHeight - 800 && guard++ < 20) if (!libAppend()) break;
+  let guard = 0; while (S.libN < S.entries.length && el.scrollTop + el.clientHeight > el.scrollHeight - 1500 && guard++ < 20) if (!libAppend()) break;
 }
 function renderLibBody() {
   const r = libBuild(), list = r.games;
@@ -2166,10 +2167,11 @@ function renderLibBody() {
   S.libN = Math.min(r.entries.length, Math.max(S.libN || LIB_PAGE, li >= 0 ? li + 20 : 0));
   if (!S.games.length) el.innerHTML = '<div class="hint">Каталог пуст.<br>Нажмите «+», чтобы добавить игру вручную, или найдите игры во вкладке «Поиск».</div>';
   else if (!list.length) el.innerHTML = '<div class="hint">Ничего не найдено</div>';
-  else { const body = libRows(0, S.libN); el.innerHTML = S.set.view === 'grid' ? '<div class="grid z' + colsFor('grid') + '" style="--cols:' + colsFor('grid') + '">' + body + '</div><div class="status">' + statusTxt(S.nMain) + '</div>' : body; el.onscroll = libRaf; setTimeout(libScroll, 0); if (S.set.view === 'list') fitSoon(); }
+  else { const body = libRows(0, S.libN); el.innerHTML = S.set.view === 'grid' ? '<div class="grid z' + colsFor('grid') + '" style="--cols:' + colsFor('grid') + '">' + body + '</div><div class="status">' + statusTxt(S.nMain) + '</div>' : body; libRafT = 0; el.onscroll = libRaf; el.onscrollend = libScroll; setTimeout(libScroll, 0); if (S.set.view === 'list') fitSoon(); }
   updLibCount(); renderAlpha();
 }
-let libRafT = 0; const libRaf = () => { if (libRafT) return; libRafT = requestAnimationFrame(() => { libRafT = 0; libScroll(); }); };
+// флаг «кадр уже запрошен» мог навсегда залипнуть, если WebView не вызвал requestAnimationFrame (приложение свернули, экран погас): список переставал догружаться; теперь флаг истекает сам
+let libRafT = 0, libRafAt = 0; const libRaf = () => { const now = Date.now(); if (libRafT && now - libRafAt < 250) return; libRafAt = now; libRafT = requestAnimationFrame(() => { libRafT = 0; libScroll(); }); };
 /* кнопки «наверх» / «вниз» у списка каталога и «наверх» у результатов поиска */
 function bindScrollBtns() {
   try {
@@ -2876,16 +2878,16 @@ const donePct = list => list.length ? Math.round(list.filter(g => g.done).length
 // одна запись списка коллекций или серий: плитка либо строка. Без кнопки ⋮: меню открывается долгим нажатием
 function entryHtml(k, o) {
   const col = okColor(o.color), list = vmodeOf(k) === 'list', key = ' data-' + o.attr + '="' + esc(o.key) + '"';
-  const lpm = o.lpm ? ' data-lpm="' + o.lpm + '"' : '';
+  const lpm = o.lpm ? ' data-lpm="' + o.lpm + '"' : '', lc = o.last ? ' last' : '';
   const pc = donePct(o.games), pcol = o.count ? pctColor(pc) : 'var(--mut)';
   const meta = '<div class="ct"><span>' + gWord(o.count) + '</span><span class="ctr">' + (list && o.badge ? o.badge : '') + '<span title="Завершено" style="color:' + pcol + '">✓ ' + pc + '%</span></span></div><div class="pb' + tkCls(o.count) + '" style="' + tkSty(o.count) + '"><i style="width:' + pc + '%;background:' + pcol + '"></i></div>';
   if (list) {
     const u = o.covers[0];
-    return '<div class="lrow" data-act="' + o.act + '"' + key + lpm + (col ? ' style="border-left-color:' + col + '"' : '') + '><div class="lth"' + (u ? ' style="background-image:url(\'' + bgu(u) + '\')"' : '') + '></div><div class="lm"><div class="nm">' + esc(o.name) + '</div>' + meta + '</div></div>';
+    return '<div class="lrow' + lc + '" data-act="' + o.act + '"' + key + lpm + (col ? ' style="border-left-color:' + col + '"' : '') + '><div class="lth"' + (u ? ' style="background-image:url(\'' + bgu(u) + '\')"' : '') + '></div><div class="lm"><div class="nm">' + esc(o.name) + '</div>' + meta + '</div></div>';
   }
   // обложки растянуты на всю ширину плитки и перекрывают друг друга
   const n = o.covers.length, w = n === 1 ? 61 : n === 2 ? 52 : n === 3 ? 46 : 40, left = i => n === 1 ? (100 - w) / 2 : i * (100 - w) / (n - 1);
-  return '<div class="tile" data-act="' + o.act + '"' + key + lpm + (col ? ' style="border-top:4px solid ' + col + '"' : '') + '><div class="mos">' + o.covers.map((u, i) => '<i style="left:' + left(i) + '%;width:' + w + '%;background-image:url(\'' + bgu(u) + '\')"></i>').join('') + '</div>'
+  return '<div class="tile' + lc + '" data-act="' + o.act + '"' + key + lpm + (col ? ' style="border-top:4px solid ' + col + '"' : '') + '><div class="mos">' + o.covers.map((u, i) => '<i style="left:' + left(i) + '%;width:' + w + '%;background-image:url(\'' + bgu(u) + '\')"></i>').join('') + '</div>'
     + '<div class="nm">' + esc(o.name) + '</div>' + meta + (o.badge ? '<div class="sbw">' + o.badge + '</div>' : '') + '</div>';
 }
 function collTilesHtml() {
@@ -3245,7 +3247,7 @@ function seriesTilesHtml() {
     const la = m.get(a), lb = m.get(b), r = kind === 'count' ? la.length - lb.length : kind === 'pct' ? donePct(la) - donePct(lb) || la.length - lb.length : kind === 'miss' ? serMiss(a) - serMiss(b) : alpha(a, b);
     return r ? (desc ? -r : r) : alpha(a, b);
   });
-  const mk = (key, list, menu) => entryHtml('series', { act: 'serOpen', attr: 'name', key, name: key || 'Без серий', count: list.length, games: list, color: '', covers: list.filter(x => x.hasCover || x.coverUrl).slice(0, 4).map(coverSrc).filter(Boolean), lpm: 'ser', badge: key ? serBadge(key) : '' });
+  const mk = (key, list, menu) => entryHtml('series', { act: 'serOpen', attr: 'name', key, name: key || 'Без серий', count: list.length, games: list, color: '', covers: list.filter(x => x.hasCover || x.coverUrl).slice(0, 4).map(coverSrc).filter(Boolean), lpm: 'ser', badge: key ? serBadge(key) : '', last: !!key && key === S.lastSer });
   return ((!q || 'без серий'.includes(q)) ? mk('', none, false) : '') + names.map(n => mk(n, m.get(n), true)).join('') || '<p class="hint">Ничего не найдено</p>';
 }
 function viewSeries() {
@@ -4115,7 +4117,7 @@ const ACT = {
   },
   serCheck: t => { const d = S.sheet && S.sheet.draft; if (d && d.id) S.retGame = { id: d.id, tab: S.tab }; showSeriesView(t.dataset.name, { from: S.tab, onlyMiss: true }); },
   serCard: t => { const nm = (t && t.dataset && t.dataset.name) || (($('#f_series') || {}).value || '').trim(); if (!nm) return; const d = S.sheet && S.sheet.draft; S.serCardFrom = ''; if (d && d.id && !S.sheet.isNew) S.retGame = { id: d.id, tab: S.tab }; openSerCard(nm); },
-  scBack: () => { if (S.serCardFrom === 'frcard' && S.frCard) { S.serCardFrom = ''; S.tab = 'frcard'; render(); return; } const r = S.retGame; if (r && gameById(r.id)) return ACT.retGame(); S.retGame = null; S.serKind = 'ser'; S.tab = 'series'; render(); },
+  scBack: () => { if (S.serCardFrom === 'frcard' && S.frCard) { S.serCardFrom = ''; S.tab = 'frcard'; render(); return; } const r = S.retGame; if (r && gameById(r.id)) return ACT.retGame(); S.retGame = null; S.serKind = 'ser'; S.tab = 'series'; render(); focusSerLast(); },
   scMenu: () => serMenu(S.serCard.name),
   scCatalog: () => serInLibrary(S.serCard.name),
   scVmode: () => { S.set.vmode = S.set.vmode || {}; S.set.vmode.sercard = vmodeOf('sercard') === 'list' ? 'tiles' : 'list'; saveSet(); render(); },
@@ -4566,7 +4568,7 @@ Object.assign(ACT, {
   frMenu: (t, e) => { e.stopPropagation(); frMenu(t.dataset.name); },
   frCheck: t => { const d = S.sheet && S.sheet.draft; if (d && d.id) S.retGame = { id: d.id, tab: S.tab }; showFranchiseView(t.dataset.name, { from: S.tab, onlyMiss: true }); },
   frCard: t => { const nm = (t && t.dataset && t.dataset.name) || (($('#f_franchise') || {}).value || '').trim(); if (!nm) return; const d = S.sheet && S.sheet.draft; if (d && d.id && !S.sheet.isNew) S.retGame = { id: d.id, tab: S.tab }; openFrCard(nm); },
-  fcBack: () => { const r = S.retGame; if (r && gameById(r.id)) return ACT.retGame(); S.retGame = null; S.serKind = 'fr'; S.tab = 'series'; render(); },
+  fcBack: () => { const r = S.retGame; if (r && gameById(r.id)) return ACT.retGame(); S.retGame = null; S.serKind = 'fr'; S.tab = 'series'; render(); focusSerLast(); },
   fcMenu: () => frMenu(S.frCard.name),
   fcCatalog: () => frInLibrary(S.frCard.name),
   fcVmode: () => { S.set.vmode = S.set.vmode || {}; S.set.vmode.frcard = vmodeOf('frcard') === 'list' ? 'tiles' : 'list'; saveSet(); render(); },

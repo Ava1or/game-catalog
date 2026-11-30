@@ -929,7 +929,7 @@ async function serNameCheck(name) {
   const all = Array.from(votes.values()).sort((a, b) => b.n - a.n), same = all.find(c => serKey(c.name) === key); let main = saved && saved.manual ? saved : same || all[0] || null, missing = false;
   if (!main) { const col = await serCollection(name); if (col) main = col; else missing = true; }
   if (main) games.forEach(g => {
-    const cs = info.get(g.igdbId) || [], lf = leafOf(cs); if (!cs.length || (lf ? lf.id === main.id : cs.some(c => c.id === main.id))) return;
+    const cs = info.get(g.igdbId) || [], lf = leafOf(cs); if (manSkip() && g.serMan) return; if (!cs.length || (lf ? lf.id === main.id : cs.some(c => c.id === main.id))) return;
     const t = lf || cs.slice().sort((a, b) => (votes.get(b.id) ? votes.get(b.id).n : 0) - (votes.get(a.id) ? votes.get(a.id).n : 0))[0], e = out.get(t.id) || { col: { id: t.id, name: t.name }, games: [] }; e.games.push(g); out.set(t.id, e);
   });
   serStamp(name); saveSet();
@@ -966,7 +966,8 @@ async function serVerifyRun(names, V) {
   const gv = new Map(); info.forEach(cs => cs.forEach(c => gv.set(c.id, (gv.get(c.id) || 0) + 1)));
   for (const name of names) {
     if (!V.run) break;
-    const key = serKey(name), gs = scList(name), linked = gs.filter(g => g.igdbId && info.has(g.igdbId)), votes = new Map(), saved = serMap('serCol')[key], manual = !!(saved && saved.manual);
+    const key = serKey(name), all0 = scList(name), gs = V.skipMan ? all0.filter(g => !g.serMan) : all0, linked = gs.filter(g => g.igdbId && info.has(g.igdbId)), votes = new Map(), saved = serMap('serCol')[key], manual = !!(saved && saved.manual);
+    if (!gs.length) { serStamp(name); V.done++; continue; } // все игры серии указаны вручную
     linked.forEach(g => info.get(g.igdbId).forEach(c => { const x = votes.get(c.id) || { id: c.id, name: c.name, n: 0 }; x.n++; votes.set(c.id, x); }));
     const all = Array.from(votes.values()).sort((a, b) => b.n - a.n), same = all.find(c => serKey(c.name) === key); let main = manual ? saved : same || all[0] || null;
     if (!main) {
@@ -975,7 +976,7 @@ async function serVerifyRun(names, V) {
       if (col) main = col; else if (!skip['m|' + key]) issues.push({ kind: 'missing', series: name, games: gs.map(g => g.id) });
     }
     if (main) {
-      if (serKey(main.name) !== key && !manual && !skip['r|' + key]) issues.push({ kind: 'rename', series: name, to: main.name, games: gs.map(g => g.id) });
+      if (serKey(main.name) !== key && !manual && !skip['r|' + key] && gs.length === all0.length) issues.push({ kind: 'rename', series: name, to: main.name, games: gs.map(g => g.id) });
       const out = new Map();
       linked.forEach(g => {
         const cs = info.get(g.igdbId), lf = leafOf(cs); if (!cs.length || (lf ? lf.id === main.id : cs.some(c => c.id === main.id)) || skip['g|' + g.id]) return;
@@ -989,10 +990,10 @@ async function serVerifyRun(names, V) {
 }
 async function serApplyIssue(iss) {
   if (iss.kind === 'missing') {
-    const games = scList(iss.series), k = serKey(iss.series); for (const g of games) g.series = ''; await saveGames(games);
-    S.set.f.series = S.set.f.series.filter(x => serKey(x) !== k); ['serOk', 'serCol', 'serChk', 'serIgnore'].forEach(m => { delete serMap(m)[k]; }); delete verMap().s[k];
+    const games = (iss.games || []).map(gameById).filter(Boolean), k = serKey(iss.series); for (const g of games) { g.series = ''; g.serMan = false; } await saveGames(games);
+    if (!scList(iss.series).length) { S.set.f.series = S.set.f.series.filter(x => serKey(x) !== k); ['serOk', 'serCol', 'serChk', 'serIgnore'].forEach(m => { delete serMap(m)[k]; }); delete verMap().s[k]; }
   } else if (iss.kind === 'rename') await serRenameAll(iss.series, iss.to, true);
-  else { const games = iss.games.map(gameById).filter(Boolean), n = canonSeries(iss.to); for (const g of games) g.series = n; await saveGames(games); }
+  else { const games = iss.games.map(gameById).filter(Boolean), n = canonSeries(iss.to); for (const g of games) { g.series = n; g.serMan = false; } await saveGames(games); }
   saveSet();
 }
 async function serVerifyAll() {
@@ -1002,7 +1003,8 @@ async function serVerifyAll() {
   const all = Array.from(seriesGroups().keys()).filter(Boolean); if (!all.length) return toast('Серий пока нет');
   const mode = await serVerMode(all); if (!mode) return;
   const names = all.filter(n => serStale(n, mode)); if (!names.length) return toast('Все серии проверены недавно');
-  const V = S.serVer = { run: true, done: 0, total: names.length, bad: 0, msg: '' }; serVerDraw();
+  const sm = await askManual(names.reduce((a, n) => a.concat(scList(n)), []), 'ser'); if (sm === null) return;
+  const V = S.serVer = { run: true, done: 0, total: names.length, bad: 0, msg: '', skipMan: sm }; serVerDraw();
   let issues = []; try { issues = await serVerifyRun(names, V); } catch (e) { logErr('сверка серий', e); toast(e.message); }
   const stopped = !V.run; V.run = false; S.serIssues = issues;
   V.msg = (stopped ? 'Сверка остановлена. ' : '') + 'Сверено серий: ' + V.done + ', найдено проблем: ' + issues.length + (V.bad ? ', ошибок: ' + V.bad : '');
@@ -1019,8 +1021,20 @@ function drawSerIssues() {
 /* ====== Серии IGDB: поиск серий и проверка полноты ====== */
 const SER_TYPE_LIST = [[0, 'Игры'], [8, 'Ремейки'], [9, 'Ремастеры'], [4, 'Автономные доп.'], [10, 'Расширенные'], [11, 'Порты'], [3, 'Бандлы'], [6, 'Эпизоды']];
 const SER_TYPES_DEF = [0, 8, 9]; // в проверке серии по умолчанию: основные игры, ремейки и ремастеры; порты, бандлы и прочее включаются кнопками
-const serTypes = () => { const t = S.set.serTypes; return Array.isArray(t) && t.length ? t.map(Number) : SER_TYPES_DEF; };
+const typesFix = () => { if (S.set.typesV2) return; S.set.typesV2 = 1; ['serTypes', 'frTypes'].forEach(k => { const t = S.set[k]; if (Array.isArray(t)) { const f = t.map(Number).filter(x => x !== 3); S.set[k] = f.length ? f : SER_TYPES_DEF.slice(); } }); saveSet(); }; // бандлы больше не входят в проверку наполненности (включить снова можно в настройках)
+const serTypes = () => { typesFix(); const t = S.set.serTypes; return Array.isArray(t) && t.length ? t.map(Number) : SER_TYPES_DEF; };
 const serKey = n => normName(n);
+// серия и франшиза, указанные вручную в карточке игры (g.serMan, g.frMan): при проверках их можно пропускать или проверять наравне с остальными
+const manSkip = () => S.set.verManual !== 'check';
+const isMan = (g, kind) => !!g && (kind === 'fr' ? !!g.frMan : kind === 'ser' ? !!g.serMan : !!(g.serMan || g.frMan));
+async function askManual(games, kind) { // true: пропускать указанное вручную, false: проверять и его, null: отмена
+  const n = games.filter(g => isMan(g, kind)).length; if (!n) return manSkip();
+  const hook = globalThis.__manHook; if (hook) return hook(n, kind);
+  const r = await choose({ title: (kind === 'fr' ? 'Франшиза указана вручную у игр: ' : kind === 'ser' ? 'Серия указана вручную у игр: ' : 'Серия или франшиза указана вручную у игр: ') + n, items: [
+    { id: 'skip', label: 'Пропускать указанное вручную', sub: 'отмеченное ✋ в карточке считается правильным' },
+    { id: 'check', label: 'Проверять и указанное вручную', sub: 'расхождения с IGDB будут предложены к исправлению' }] });
+  return r === null ? null : r === 'skip';
+}
 const tkOn = n => n > 1 && n <= 40, tkCls = n => tkOn(n) ? ' tk' : '', tkSty = n => tkOn(n) ? '--n:' + n + ';' : ''; // деления полосы прогресса равны числу игр
 // чипы типов игр: название и число игр этого типа; в поиске по играм нажатие фильтрует список, в серии включает/выключает тип в подсчёте серии
 const typeChipsVis = () => { const t = S.set.typeChips; return Array.isArray(t) ? t.map(Number) : ALL_TYPES; };
@@ -1237,9 +1251,9 @@ async function gvRun(games, V) {
     const y = yearOf(d); if (!sk('year') && y && +g.year !== y) fields.push({ f: 'year', from: g.year || '', to: y });
     const h = times.get(g.igdbId) || 0; if (!sk('time') && h > 0 && (!g.time || Math.abs(g.time - h) > Math.max(1, h * 0.15))) fields.push({ f: 'time', from: g.time || '', to: h });
     const cs = d.collections || [], lf = leafOf(cs), sm = serMap('serCol')[serKey(g.series || '')];
-    if (!sk('series') && cs.length && (lf ? serKey(lf.name) !== serKey(g.series || '') && !(sm && sm.id === lf.id) : !cs.some(c => serKey(c.name) === serKey(g.series || '')) && !bound(g.series || '', 'serCol', cs))) fields.push({ f: 'series', from: g.series || '', to: (lf || best(cs, votesS)).name });
+    if (!sk('series') && !(V.skipMan && g.serMan) && cs.length && (lf ? serKey(lf.name) !== serKey(g.series || '') && !(sm && sm.id === lf.id) : !cs.some(c => serKey(c.name) === serKey(g.series || '')) && !bound(g.series || '', 'serCol', cs))) fields.push({ f: 'series', from: g.series || '', to: (lf || best(cs, votesS)).name });
     const fs = frOf(d);
-    if (!sk('franchise') && fs.length && !fs.some(c => serKey(c.name) === serKey(g.franchise || '')) && !bound(g.franchise || '', 'frCol', fs)) fields.push({ f: 'franchise', from: g.franchise || '', to: best(fs, votesF).name });
+    if (!sk('franchise') && !(V.skipMan && g.frMan) && fs.length && !fs.some(c => serKey(c.name) === serKey(g.franchise || '')) && !bound(g.franchise || '', 'frCol', fs)) fields.push({ f: 'franchise', from: g.franchise || '', to: best(fs, votesF).name });
     if (fields.length) issues.push({ id: g.id, fields });
     v[g.id] = now;
   });
@@ -1256,7 +1270,8 @@ async function gvAll(listOpt) {
   const all = (listOpt || S.games).filter(g => g.igdbId); if (!all.length) return toast('Нет игр с записью IGDB');
   const mode = await gvMode(all); if (!mode) return;
   const list = all.filter(g => gvStale(g, mode)); if (!list.length) return toast('Все игры проверены недавно');
-  const V = S.gv = { run: true, done: 0, total: list.length, msg: '' }; gvDraw(); if (listOpt) toast('Проверяю игры: ' + list.length);
+  const sm = await askManual(list, 'any'); if (sm === null) return;
+  const V = S.gv = { run: true, done: 0, total: list.length, msg: '', skipMan: sm }; gvDraw(); if (listOpt) toast('Проверяю игры: ' + list.length);
   let issues = []; try { issues = await gvRun(list, V); } catch (e) { logErr('проверка игр', e); toast(e.message); }
   const stopped = !V.run; V.run = false; S.gvIssues = issues; S.gvShown = 40;
   V.msg = (stopped ? 'Проверка остановлена. ' : '') + 'Сверено игр: ' + V.done + ', игр с расхождениями: ' + issues.length; gvDraw(); toast(V.msg);
@@ -1264,12 +1279,12 @@ async function gvAll(listOpt) {
 }
 function drawGvIssues() {
   const L = S.gvIssues || [], n = S.gvShown || 40, val = (f, x) => x === '' || x == null ? '—' : esc(f === 'time' ? x + ' ч' : x);
-  const row = (x, i) => { const g = gameById(x.id); if (!g) return ''; return '<div class="fixrow"><div><b>' + esc(g.name) + '</b>' + x.fields.map(c => '<br>' + gvFieldName(c.f) + ': ' + val(c.f, c.from) + ' → <b>' + val(c.f, c.to) + '</b>').join('') + '</div><div class="fxb"><button class="btn acc" data-act="gvApplyOne" data-i="' + i + '">Применить</button><button class="btn" data-act="gvSkipOne" data-i="' + i + '">Оставить как есть</button></div></div>'; };
+  const row = (x, i) => { const g = gameById(x.id); if (!g) return ''; return '<div class="fixrow"><div><b>' + esc(g.name) + '</b>' + x.fields.map(c => '<br>' + gvFieldName(c.f) + ((c.f === 'series' && g.serMan) || (c.f === 'franchise' && g.frMan) ? ' ✋' : '') + ': ' + val(c.f, c.from) + ' → <b>' + val(c.f, c.to) + '</b>').join('') + '</div><div class="fxb"><button class="btn acc" data-act="gvApplyOne" data-i="' + i + '">Применить</button><button class="btn" data-act="gvSkipOne" data-i="' + i + '">Оставить как есть</button></div></div>'; };
   openSheet('<div class="hdr2"><h2>Проверка игр по IGDB</h2></div>' + (L.length ? '<p class="sub">Игр с расхождениями: ' + L.length + '. «Оставить как есть» запоминает выбор для этого поля игры.</p><button class="btn acc" style="width:100%;margin-bottom:6px" data-act="gvApplyAll">Применить для всех (' + L.length + ')…</button>' + L.slice(0, n).map(row).join('') + (L.length > n ? '<button class="btn" style="width:100%;margin-top:8px" data-act="gvMore">Показать ещё (' + (L.length - n) + ')</button>' : '') : '<p class="sub">✓ Расхождений не найдено: название, год, время, серия и франшиза совпадают с IGDB.</p>') + '<button class="btn acc" style="width:100%;margin-top:14px" data-act="closeSheet">Готово</button>');
 }
 async function gvApply(iss, only) {
   const g = gameById(iss.id); if (!g) return 0; let n = 0;
-  for (const x of iss.fields) { if (only && !only.includes(x.f)) continue; if (x.f === 'series') g.series = canonSeries(x.to); else if (x.f === 'franchise') g.franchise = canonFranchise(x.to); else g[x.f] = x.to; n++; }
+  for (const x of iss.fields) { if (only && !only.includes(x.f)) continue; if (x.f === 'series') { g.series = canonSeries(x.to); g.serMan = false; } else if (x.f === 'franchise') { g.franchise = canonFranchise(x.to); g.frMan = false; } else g[x.f] = x.to; n++; }
   if (n) g.updated = Date.now(); return n;
 }
 /* ====== Режим отладки: дампы ответов IGDB и RAWG (настройки → «Отладка») ====== */
@@ -1376,7 +1391,7 @@ async function frNameCheck(name) {
   const all = Array.from(votes.values()).sort((a, b) => b.n - a.n), same = all.find(c => serKey(c.name) === key); let main = saved && saved.manual ? saved : same || all[0] || null, missing = false;
   if (!main) { const col = await frCollection(name); if (col) main = col; else missing = true; }
   if (main) games.forEach(g => {
-    const cs = info.get(g.igdbId) || []; if (!cs.length || cs.some(c => c.id === main.id)) return;
+    const cs = info.get(g.igdbId) || []; if (manSkip() && g.frMan) return; if (!cs.length || cs.some(c => c.id === main.id)) return;
     const t = cs.slice().sort((a, b) => (votes.get(b.id) ? votes.get(b.id).n : 0) - (votes.get(a.id) ? votes.get(a.id).n : 0))[0], e = out.get(t.id) || { col: { id: t.id, name: t.name }, games: [] }; e.games.push(g); out.set(t.id, e);
   });
   frStamp(name); saveSet();
@@ -1410,7 +1425,8 @@ async function frVerifyRun(names, V) {
   const gv = new Map(); info.forEach(cs => cs.forEach(c => gv.set(c.id, (gv.get(c.id) || 0) + 1)));
   for (const name of names) {
     if (!V.run) break;
-    const key = serKey(name), gs = fcList(name), linked = gs.filter(g => g.igdbId && info.has(g.igdbId)), votes = new Map(), saved = serMap('frCol')[key], manual = !!(saved && saved.manual);
+    const key = serKey(name), all0 = fcList(name), gs = V.skipMan ? all0.filter(g => !g.frMan) : all0, linked = gs.filter(g => g.igdbId && info.has(g.igdbId)), votes = new Map(), saved = serMap('frCol')[key], manual = !!(saved && saved.manual);
+    if (!gs.length) { frStamp(name); V.done++; continue; } // все игры франшизы указаны вручную
     linked.forEach(g => info.get(g.igdbId).forEach(c => { const x = votes.get(c.id) || { id: c.id, name: c.name, n: 0 }; x.n++; votes.set(c.id, x); }));
     const all = Array.from(votes.values()).sort((a, b) => b.n - a.n), same = all.find(c => serKey(c.name) === key); let main = manual ? saved : same || all[0] || null;
     if (!main) {
@@ -1419,7 +1435,7 @@ async function frVerifyRun(names, V) {
       if (col) main = col; else if (!skip['m|' + key]) issues.push({ kind: 'missing', franchise: name, games: gs.map(g => g.id) });
     }
     if (main) {
-      if (serKey(main.name) !== key && !manual && !skip['r|' + key]) issues.push({ kind: 'rename', franchise: name, to: main.name, games: gs.map(g => g.id) });
+      if (serKey(main.name) !== key && !manual && !skip['r|' + key] && gs.length === all0.length) issues.push({ kind: 'rename', franchise: name, to: main.name, games: gs.map(g => g.id) });
       const out = new Map();
       linked.forEach(g => {
         const cs = info.get(g.igdbId); if (!cs.length || cs.some(c => c.id === main.id) || skip['g|' + g.id]) return;
@@ -1433,10 +1449,10 @@ async function frVerifyRun(names, V) {
 }
 async function frApplyIssue(iss) {
   if (iss.kind === 'missing') {
-    const games = fcList(iss.franchise), k = serKey(iss.franchise); for (const g of games) g.franchise = ''; await saveGames(games);
-    S.set.f.franchise = S.set.f.franchise.filter(x => serKey(x) !== k); ['frOk', 'frCol', 'frChk', 'frIgnore'].forEach(m => { delete serMap(m)[k]; }); delete frVerMap().s[k];
+    const games = (iss.games || []).map(gameById).filter(Boolean), k = serKey(iss.franchise); for (const g of games) { g.franchise = ''; g.frMan = false; } await saveGames(games);
+    if (!fcList(iss.franchise).length) { S.set.f.franchise = S.set.f.franchise.filter(x => serKey(x) !== k); ['frOk', 'frCol', 'frChk', 'frIgnore'].forEach(m => { delete serMap(m)[k]; }); delete frVerMap().s[k]; }
   } else if (iss.kind === 'rename') await frRenameAll(iss.franchise, iss.to, true);
-  else { const games = iss.games.map(gameById).filter(Boolean), n = canonFranchise(iss.to); for (const g of games) g.franchise = n; await saveGames(games); }
+  else { const games = iss.games.map(gameById).filter(Boolean), n = canonFranchise(iss.to); for (const g of games) { g.franchise = n; g.frMan = false; } await saveGames(games); }
   saveSet();
 }
 async function frVerifyAll() {
@@ -1446,7 +1462,8 @@ async function frVerifyAll() {
   const all = Array.from(franchiseGroups().keys()).filter(Boolean); if (!all.length) return toast('Франшиз пока нет');
   const mode = await frVerMode(all); if (!mode) return;
   const names = all.filter(n => frStale(n, mode)); if (!names.length) return toast('Все франшизы проверены недавно');
-  const V = S.frVer = { run: true, done: 0, total: names.length, bad: 0, msg: '' }; frVerDraw();
+  const sm = await askManual(names.reduce((a, n) => a.concat(fcList(n)), []), 'fr'); if (sm === null) return;
+  const V = S.frVer = { run: true, done: 0, total: names.length, bad: 0, msg: '', skipMan: sm }; frVerDraw();
   let issues = []; try { issues = await frVerifyRun(names, V); } catch (e) { logErr('сверка франшиз', e); toast(e.message); }
   const stopped = !V.run; V.run = false; S.frIssues = issues;
   V.msg = (stopped ? 'Сверка остановлена. ' : '') + 'Сверено франшиз: ' + V.done + ', найдено проблем: ' + issues.length + (V.bad ? ', ошибок: ' + V.bad : '');
@@ -1460,7 +1477,7 @@ function drawFrIssues() {
     + '<div class="fxb"><button class="btn acc" data-act="frIssueApply" data-i="' + i + '">' + (x.kind === 'missing' ? 'Удалить франшизу и очистить у игр' : x.kind === 'rename' ? 'Переименовать в «' + esc(x.to) + '»' : 'Перенести в «' + esc(x.to) + '»') + '</button><button class="btn" data-act="frIssueSkip" data-i="' + i + '">Оставить как есть</button></div></div>';
   openSheet('<div class="hdr2"><h2>Сверка франшиз с IGDB</h2></div>' + (L.length ? '<p class="sub">Найдено проблем: ' + L.length + '. «Оставить как есть» запоминает выбор, и эта проблема больше не показывается.</p><button class="btn acc" style="width:100%;margin-bottom:6px" data-act="frIssuesAll">Применить все (' + L.length + ')</button>' + L.map(row).join('') : '<p class="sub">✓ Проблем не найдено: франшизы есть в IGDB, а игры относятся к правильным франшизам.</p>') + '<button class="btn acc" style="width:100%;margin-top:14px" data-act="closeSheet">Готово</button>');
 }
-const frTypes = () => { const t = S.set.frTypes; return Array.isArray(t) && t.length ? t.map(Number) : SER_TYPES_DEF; };
+const frTypes = () => { typesFix(); const t = S.set.frTypes; return Array.isArray(t) && t.length ? t.map(Number) : SER_TYPES_DEF; };
 const frCache = new Map();
 // все игры франшизы IGDB (кроме DLC, модов и патчей); типы отбираются уже в приложении, поэтому смена типов не требует новых запросов
 async function frGames(colId, times) {
@@ -1625,7 +1642,7 @@ function frRowHtml(d, nm) { // строка франшизы в карточке
   const done = list.filter(g => g.done).length, pc = Math.round(done * 100 / list.length), ok = !!serMap('frOk')[key], c = serMap('frChk')[key], has = !!(c && !c.none), miss = has ? Math.max(0, c.total - c.have) : 0, auto = has && !miss;
   const chk = ok || auto ? '<i class="okk" title="' + (ok ? 'Отмечена вручную' : 'Проверена автоматически по IGDB') + '">✓ проверена</i>' : '<i class="nock">не проверена</i>';
   const a = ' data-act="frCheck" data-name="' + esc(nm) + '"', ig = !has ? '' : miss > 0 ? '<button class="serbd warn"' + a + ' title="В IGDB не хватает игр: ' + miss + '">⚠ ' + miss + '</button>' : '<button class="serbd good"' + a + ' title="Все игры IGDB есть">✓ IGDB</button>';
-  return '<div class="spmid" data-act="frCard" data-name="' + esc(nm) + '"><div class="sprow"><b>' + gWord(list.length) + '</b><span>завершено <b>' + pc + '%</b></span>' + chk + ig + '</div><div class="spbar' + tkCls(list.length) + '" style="' + tkSty(list.length) + '"><i style="width:' + pc + '%"></i></div></div>';
+  return '<div class="spmid" data-act="frCard" data-name="' + esc(nm) + '"><div class="sprow"><b>' + gWord(list.length) + '</b><span>завершено <b>' + pc + '%</b></span>' + chk + ig + manBtn(d, 'fr') + '</div><div class="spbar' + tkCls(list.length) + '" style="' + tkSty(list.length) + '"><i style="width:' + pc + '%"></i></div></div>';
 }
 async function frMenu(name) {
   if (!name) { const r0 = await choose({ title: 'Без франшиз', items: [{ id: 'export', label: 'Выгрузить список…' }] }); if (r0 === 'export') openExport(S.games.filter(g => !g.franchise), 'Без франшиз'); return; }
@@ -2487,13 +2504,14 @@ function drawShInfo() {
   drawShSeries();
 }
 // «Серия: 3 из 7 · завершено 2» с переходами к предыдущей и следующей игре серии (порядок: год, дата добавления, название)
+const manBtn = (d, k) => { const on = k === 'fr' ? d.frMan : d.serMan; return '<button class="manbd' + (on ? ' on' : '') + '" data-act="' + (k === 'fr' ? 'frMan' : 'serMan') + '" title="' + (on ? 'Указано вручную и правильно: при проверках пропускается. Нажмите, чтобы снять' : 'Отметить как указанное вручную и правильное: при проверках будет пропускаться') + '">✋' + (on ? ' вручную' : '') + '</button>'; };
 function serRowHtml(d, nm) { // строка серии в карточке игры: число игр, процент завершения, проверена ли серия (вручную или автоматически), итог проверки IGDB в рамке; снизу полоса с делениями по числу игр
   nm = String(nm || '').trim(); if (!nm) return '';
   const key = serKey(nm), list = S.games.filter(g => g.id !== d.id && g.series && serKey(g.series) === key); list.push(d);
   const done = list.filter(g => g.done).length, pc = Math.round(done * 100 / list.length), ok = !!serMap('serOk')[key], c = serMap('serChk')[key], has = !!(c && !c.none), miss = has ? Math.max(0, c.total - c.have) : 0, auto = has && !miss;
   const chk = ok || auto ? '<i class="okk" title="' + (ok ? 'Отмечена вручную' : 'Проверена автоматически по IGDB') + '">✓ проверена</i>' : '<i class="nock">не проверена</i>';
   const a = ' data-act="serCheck" data-name="' + esc(nm) + '"', ig = !has ? '' : miss > 0 ? '<button class="serbd warn"' + a + ' title="В IGDB не хватает игр: ' + miss + '">⚠ ' + miss + '</button>' : '<button class="serbd good"' + a + ' title="Все игры IGDB есть">✓ IGDB</button>';
-  return '<div class="spmid" data-act="serCard" data-name="' + esc(nm) + '"><div class="sprow"><b>' + gWord(list.length) + '</b><span>завершено <b>' + pc + '%</b></span>' + chk + ig + '</div><div class="spbar' + tkCls(list.length) + '" style="' + tkSty(list.length) + '"><i style="width:' + pc + '%"></i></div></div>';
+  return '<div class="spmid" data-act="serCard" data-name="' + esc(nm) + '"><div class="sprow"><b>' + gWord(list.length) + '</b><span>завершено <b>' + pc + '%</b></span>' + chk + ig + manBtn(d, 'ser') + '</div><div class="spbar' + tkCls(list.length) + '" style="' + tkSty(list.length) + '"><i style="width:' + pc + '%"></i></div></div>';
 }
 function drawShSeries() {
   const el = $('#shSerie'); if (!el || !S.sheet) return; const d = S.sheet.draft;
@@ -2661,7 +2679,7 @@ function drawShColls() {
   const d = S.sheet.draft;
   $('#shColls').innerHTML = sortedColls().map(c => '<button class="p' + (d.collections.includes(c.id) ? ' on' : '') + '"' + (okColor(c.color) ? ' style="color:' + okColor(c.color) + ';border-color:' + okColor(c.color) + '"' : '') + ' data-act="shColl" data-id="' + c.id + '">' + esc(c.name) + '</button>').join('') + '<button class="p new" data-act="shNewColl">＋ новая</button>';
 }
-const EDIT_KEYS = ['name', 'year', 'rating', 'time', 'series', 'genres', 'platforms', 'collections', 'props', 'done', 'doneDate'];
+const EDIT_KEYS = ['name', 'year', 'rating', 'time', 'series', 'franchise', 'serMan', 'frMan', 'genres', 'platforms', 'collections', 'props', 'done', 'doneDate'];
 let autoT;
 function markDirty() {
   if (S.sheet && $('#shInfo')) { drawShInfo(); drawShName(); } if (!S.sheet) return; S.sheet.dirty = true; clearTimeout(autoT); autoT = setTimeout(autosave, 1500); }
@@ -2675,7 +2693,8 @@ function collectSheet() {
 }
 async function persistDraft(sh) {
   const d = sh.draft; if (!d.name) return false;
-  d.series = canonSeries(d.series);
+  d.series = canonSeries(d.series); d.franchise = canonFranchise(d.franchise || '');
+  if (!d.series) d.serMan = false; if (!d.franchise) d.frMan = false;
   let g = gameById(d.id);
   if (!g) {
     if (S.games.some(x => normName(x.name) === normName(d.name) && (x.year || 0) === (d.year || 0))) { toast('Такая игра уже есть в каталоге'); return false; }
@@ -3727,8 +3746,17 @@ function viewSettings() {
     + grp('parse', '⚡ Автоматический разбор', matchHtml())
     + grp('view', '🎨 Вид', A[0] + A[12])
     + grp('tools', '🧰 Инструменты', A[6] + A[7] + A[8] + A[11])
+    + grp('ser', '📚 Серии и франшизы', serCfgHtml())
     + grp('debug', '🐞 Отладка', dbgSecHtml())
     + grp('danger', '⚠ Опасная зона', A[13]);
+}
+function serCfgHtml() {
+  const chips = (kind, cur) => '<div class="chips">' + SER_TYPE_LIST.map(x => '<button class="p' + (cur.includes(x[0]) ? ' on' : '') + '" data-act="cfgType" data-kind="' + kind + '" data-v="' + x[0] + '">' + (cur.includes(x[0]) ? '✓ ' : '') + x[1] + '</button>').join('') + '</div>';
+  const mp = manSkip();
+  return '<div class="sec"><h3 style="margin-top:0">Типы игр в проверке наполненности серий</h3><p class="sub">Какие записи IGDB считаются играми серии. По умолчанию: игры, ремейки и ремастеры; бандлы не учитываются. Результаты уже проведённых проверок не пересчитываются сами: запустите «Полнота» заново.</p>' + chips('ser', serTypes()) + '</div>'
+    + '<div class="sec"><h3 style="margin-top:0">Типы игр в проверке наполненности франшиз</h3>' + chips('fr', frTypes()) + '</div>'
+    + '<div class="sec"><h3 style="margin-top:0">Серия и франшиза, указанные вручную</h3><p class="sub">В карточке игры кнопка ✋ отмечает серию или франшизу как указанную вручную и правильную; выбор серии или франшизы в карточке отмечает её сам. При сверке серий, франшиз и всех игр с IGDB такие значения можно пропускать. Если в проверке есть отмеченные игры, программа спросит ещё раз.</p>'
+    + '<div class="chips"><button class="p' + (mp ? ' on' : '') + '" data-act="cfgManual" data-v="skip">' + (mp ? '✓ ' : '') + 'Пропускать указанное вручную</button><button class="p' + (mp ? '' : ' on') + '" data-act="cfgManual" data-v="check">' + (mp ? '' : '✓ ') + 'Проверять и указанное вручную</button></div></div>';
 }
 // проценты совпадения по умолчанию для автоматического разбора (в окне разбора можно изменить для конкретного списка)
 function matchHtml() {
@@ -4081,13 +4109,17 @@ const ACT = {
     const m = new Map(); S.games.forEach(g => { if (g.franchise) m.set(g.franchise, (m.get(g.franchise) || 0) + 1); });
     const names = Array.from(m.keys()).sort((a, b) => a.localeCompare(b, LOC));
     const r = await choose({ title: 'Франшиза игры', search: true, items: [{ id: '__none', label: 'Без франшизы', accent: true, pin: true }].concat(names.map(n => ({ id: n, label: n, sub: gWord(m.get(n)) }))) });
-    if (r === null) return; const f = $('#f_franchise'); if (f) { f.value = r === '__none' ? '' : r; markDirty(); }
+    if (r === null) return; const f = $('#f_franchise'); if (f) { f.value = r === '__none' ? '' : r; if (S.sheet) S.sheet.draft.frMan = r !== '__none'; markDirty(); }
   },
+  serMan: () => { const d = S.sheet && S.sheet.draft; if (!d) return; d.serMan = !d.serMan; markDirty(); drawShSeries(); toast(d.serMan ? 'Серия отмечена как указанная вручную: при проверках пропускается' : 'Отметка снята'); },
+  frMan: () => { const d = S.sheet && S.sheet.draft; if (!d) return; d.frMan = !d.frMan; markDirty(); drawShSeries(); toast(d.frMan ? 'Франшиза отмечена как указанная вручную: при проверках пропускается' : 'Отметка снята'); },
+  cfgType: t => { const k = t.dataset.kind === 'fr' ? 'frTypes' : 'serTypes', v = +t.dataset.v, cur = (k === 'fr' ? frTypes() : serTypes()).slice(), i = cur.indexOf(v); if (i >= 0) { if (cur.length < 2) return toast('Нужен хотя бы один тип'); cur.splice(i, 1); } else cur.push(v); S.set[k] = cur; saveSet(); render(); },
+  cfgManual: t => { S.set.verManual = t.dataset.v === 'check' ? 'check' : 'skip'; saveSet(); render(); },
   pickSeries: async () => {
     const m = new Map(); S.games.forEach(g => { if (g.series) m.set(g.series, (m.get(g.series) || 0) + 1); });
     const names = Array.from(m.keys()).sort((a, b) => a.localeCompare(b, LOC));
     const r = await choose({ title: 'Серия игр', search: true, items: [{ id: '__none', label: 'Без серии', accent: true, pin: true }].concat(names.map(n => ({ id: n, label: n, sub: gWord(m.get(n)) }))) });
-    if (r === null) return; const f = $('#f_series'); if (f) { f.value = r === '__none' ? '' : r; markDirty(); }
+    if (r === null) return; const f = $('#f_series'); if (f) { f.value = r === '__none' ? '' : r; if (S.sheet) S.sheet.draft.serMan = r !== '__none'; markDirty(); }
   },
   togglePin: () => { S.set.pin = !S.set.pin; saveSet(); renderLibrary(); if (sheetEl) openCols(); },
   colProp: t => { const pc = S.set.propCols = S.set.propCols || {}; pc[t.dataset.id] = pc[t.dataset.id] === 0 ? 1 : 0; saveSet(); openCols(); renderLibrary(); },
@@ -4143,7 +4175,7 @@ const ACT = {
   scSelAll: () => { const c = S.serCard, l = scList(c.name); if (c.sel.size === l.length) c.sel.clear(); else l.forEach(g => c.sel.add(g.id)); scRefresh(); },
   scGame: t => { if (lp.fired) { lp.fired = false; return; } const c = S.serCard, id = t.dataset.gid; if (c.selMode) { if (c.sel.has(id)) c.sel.delete(id); else c.sel.add(id); return scRefresh(); } S.shown = scList(c.name); openGameSheet(id); },
   scRemove: async () => { const c = S.serCard, games = scList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; const snap = takeSnap(); for (const g of games) g.series = ''; await saveGames(games); c.sel.clear(); c.selMode = false; scRefresh(); toastUndo('Убрано из серии: ' + games.length, snap); },
-  scMove: async () => { const c = S.serCard, games = scList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; const n = await chooseSeries(c.name); if (!n) return; const snap = takeSnap(); for (const g of games) g.series = n; await saveGames(games); c.sel.clear(); c.selMode = false; scRefresh(); toastUndo('Перенесено в «' + n + '»: ' + games.length, snap); },
+  scMove: async () => { const c = S.serCard, games = scList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; const n = await chooseSeries(c.name); if (!n) return; const snap = takeSnap(); for (const g of games) { g.series = n; g.serMan = true; } await saveGames(games); c.sel.clear(); c.selMode = false; scRefresh(); toastUndo('Перенесено в «' + n + '»: ' + games.length, snap); },
   scDel: async () => { const c = S.serCard, games = scList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; if (!await confirmBox('Удалить из каталога игры: ' + games.length + '? Их можно вернуть из корзины.', 'Удалить')) return; const snap = takeSnap(); for (const g of games) await removeGame(g.id); c.sel.clear(); c.selMode = false; scRefresh(); toastUndo('Удалено игр: ' + games.length, snap); },
   scAdd: async () => {
     const c = S.serCard, r = await choose({ title: 'Добавить игры в серию', items: [{ id: 'cat', label: 'Из каталога (выбрать игры)' }, { id: 'igdb', label: 'Найти в IGDB (поиск по серии)' }] });
@@ -4594,7 +4626,7 @@ Object.assign(ACT, {
   fcSelAll: () => { const c = S.frCard, l = fcList(c.name); if (c.sel.size === l.length) c.sel.clear(); else l.forEach(g => c.sel.add(g.id)); fcRefresh(); },
   fcGame: t => { if (lp.fired) { lp.fired = false; return; } const c = S.frCard, id = t.dataset.gid; if (c.selMode) { if (c.sel.has(id)) c.sel.delete(id); else c.sel.add(id); return fcRefresh(); } S.shown = fcList(c.name); openGameSheet(id); },
   fcRemove: async () => { const c = S.frCard, games = fcList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; const snap = takeSnap(); for (const g of games) g.franchise = ''; await saveGames(games); c.sel.clear(); c.selMode = false; fcRefresh(); toastUndo('Убрано из франшизы: ' + games.length, snap); },
-  fcMove: async () => { const c = S.frCard, games = fcList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; const n = await chooseFranchise(c.name); if (!n) return; const snap = takeSnap(); for (const g of games) g.franchise = n; await saveGames(games); c.sel.clear(); c.selMode = false; fcRefresh(); toastUndo('Перенесено в «' + n + '»: ' + games.length, snap); },
+  fcMove: async () => { const c = S.frCard, games = fcList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; const n = await chooseFranchise(c.name); if (!n) return; const snap = takeSnap(); for (const g of games) { g.franchise = n; g.frMan = true; } await saveGames(games); c.sel.clear(); c.selMode = false; fcRefresh(); toastUndo('Перенесено в «' + n + '»: ' + games.length, snap); },
   fcDel: async () => { const c = S.frCard, games = fcList(c.name).filter(g => c.sel.has(g.id)); if (!games.length) return; if (!await confirmBox('Удалить из каталога игры: ' + games.length + '? Их можно вернуть из корзины.', 'Удалить')) return; const snap = takeSnap(); for (const g of games) await removeGame(g.id); c.sel.clear(); c.selMode = false; fcRefresh(); toastUndo('Удалено игр: ' + games.length, snap); },
   fcAdd: async () => {
     const c = S.frCard, r = await choose({ title: 'Добавить игры во франшизу', items: [{ id: 'cat', label: 'Из каталога (выбрать игры)' }, { id: 'igdb', label: 'Найти в IGDB (поиск по франшизе)' }] });

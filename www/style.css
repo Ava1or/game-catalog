@@ -889,3 +889,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 
 /* последняя открытая серия или франшиза: серая подсветка плитки или строки, как в каталоге */
 .tile.last,.lrow.last{background-image:linear-gradient(rgba(150,150,160,.32),rgba(150,150,160,.32))}
+
+/* отметка «серия или франшиза указана вручную» в карточке игры */
+.manbd{border:1.5px solid var(--mut);background:transparent;border-radius:11px;padding:1px 9px;min-height:22px;font-size:13px;line-height:18px;color:var(--mut);white-space:nowrap;opacity:.7}
+.manbd.on{opacity:1;color:var(--acc,#6aa7ff);border-color:var(--acc,#6aa7ff);background:rgba(106,167,255,.14)}

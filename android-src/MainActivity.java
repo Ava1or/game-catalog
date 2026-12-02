@@ -28,7 +28,7 @@ public class MainActivity extends BridgeActivity {
                 return t == null ? "" : t;
             }
 
-            // открыть ссылку в другом приложении; разрешены только https-ссылки YouTube и пакет YouTube
+            // открыть ссылку в другом приложении (YouTube, YouTube ReVanced или пакет из настроек); разрешены только https-ссылки YouTube
             @JavascriptInterface
             public boolean openApp(String url, String pkg) {
                 try {
@@ -73,7 +73,7 @@ public class MainActivity extends BridgeActivity {
 
     private static boolean allowed(String url, String pkg) {
         if (url == null) return false;
-        if (pkg != null && pkg.length() > 0 && !"com.google.android.youtube".equals(pkg)) return false;
+        if (pkg != null && pkg.length() > 0 && !pkg.matches("[A-Za-z0-9_.]{3,200}")) return false;
         Uri u = Uri.parse(url);
         String host = u.getHost();
         if (!"https".equalsIgnoreCase(u.getScheme()) || host == null) return false;

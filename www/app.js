@@ -1989,10 +1989,29 @@ async function handleShared(text) {
     const n = await addParsed(id, parseInboxText(text)); toast('Добавлено строк: ' + n); S.inboxList = id; S.tab = 'inbox'; render();
   }
 }
-function openYoutube(q) { // в приложении Android сразу в приложении YouTube (если оно есть), иначе в браузере
+// какие приложения пробовать для YouTube (S.set.ytApp): авто (ReVanced, затем оригинальный YouTube, затем любое приложение для ссылки), оригинал, ReVanced, свой пакет, только браузер
+const YT_ORIG = 'com.google.android.youtube', YT_RV = 'app.revanced.android.youtube', YT_RVX = 'app.rvx.android.youtube';
+function ytPkgs() {
+  const m = S.set.ytApp || 'auto';
+  if (m === 'browser') return []; if (m === 'orig') return [YT_ORIG]; if (m === 'rv') return [YT_RV, YT_RVX];
+  if (m === 'custom') { const p = String(S.set.ytPkg || '').trim(); return p ? [p] : []; }
+  return [YT_RV, YT_RVX, YT_ORIG, ''];
+}
+function openYoutube(q) { // в приложении Android открывает выбранное приложение YouTube (оригинал или ReVanced), если его нет, то в браузере
   const url = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q), A = window.AndroidShare;
-  if (isNative() && A && A.openApp) { try { if (A.openApp(url, 'com.google.android.youtube')) return; if (A.openApp(url, '')) return; } catch (e) { /* откроем как обычную ссылку */ } }
+  if (isNative() && A && A.openApp) { for (const pk of ytPkgs()) { try { if (A.openApp(url, pk)) return; } catch (e) { /* пробуем следующее приложение */ } } }
   openExternal(url);
+}
+async function ytAsk(n) { // что искать на YouTube: название, с gameplay или walkthrough
+  const qs = [n, n + ' gameplay', n + ' walkthrough'];
+  const r = await askChoose({ title: 'YouTube: что искать', items: [{ id: '0', label: qs[0], sub: 'просто название', ico: '▶' }, { id: '1', label: qs[1], ico: '▶' }, { id: '2', label: qs[2], ico: '▶' }] });
+  if (r === null) return; openYoutube(qs[+r] || n);
+}
+const openWiki = n => openExternal('https://www.google.com/search?q=' + encodeURIComponent(n + ' wiki'));
+function ytCfgHtml() {
+  const m = S.set.ytApp || 'auto', pk = String(S.set.ytPkg || '').trim(), b = (v, t) => '<button class="p' + (m === v ? ' on' : '') + '" data-act="cfgYt" data-v="' + v + '">' + (m === v ? '✓ ' : '') + t + '</button>';
+  return '<div class="sec"><h3 style="margin-top:0">Открытие YouTube</h3><p class="sub">Какое приложение открывает кнопка YouTube в карточке игры (только в приложении Android). Если выбранного приложения нет на телефоне, откроется браузер. «Авто»: сначала ReVanced, потом оригинальный YouTube, потом любое приложение, открывающее такие ссылки.</p>'
+    + '<div class="chips">' + b('auto', 'Авто') + b('rv', 'YouTube ReVanced') + b('orig', 'Оригинальный YouTube') + b('browser', 'Только браузер') + b('custom', 'Свой пакет' + (pk ? ': ' + esc(pk) : '…')) + '</div></div>';
 }
 const checkShared = () => { try { const A = window.AndroidShare, t = A && A.take ? A.take() : ''; if (t) handleShared(t); } catch (e) { /* общего текста нет */ } };
 // «Название (год | платформы | серия) – время ч»: серия необязательна; без платформы, но с серией остаётся пустое место между чертами
@@ -3508,6 +3527,7 @@ async function openIgdbSheet(rid, keep, dir) {
         + (isBundleType(item.type) || (ser && ser.bundle > 0) ? '<button class="btn" data-act="bundleOpen" data-rid="' + rid + '" data-t="' + esc(item.name) + '">Игры бандла' + (ser && ser.bundle ? ' (' + ser.bundle + ')' : '') + '</button>' : '')
         + (ser && ser.count ? '<button class="btn" data-act="rsSeries" data-rid="' + rid + '" data-t="' + esc(ser.series || item.name) + '">Игры серии (' + ser.count + ')</button>' : '')
         + (ser && ser.frCount ? '<button class="btn" data-act="rsFranchise" data-rid="' + rid + '" data-id="' + ser.frId + '" data-t="' + esc(ser.fr) + '">Игры франшизы (' + ser.frCount + ')</button>' : '')
+        + '<button class="btn" data-act="rsYoutube" data-t="' + esc(item.name) + '">▶ YouTube</button><button class="btn" data-act="rsWiki" data-t="' + esc(item.name) + '">Wiki</button>'
     };
   };
   let curD = null, curSer = null; // что показано сейчас: нужно, чтобы обновлять отдельные части (кнопка «Добавляю…», «В каталоге») без повторного открытия
@@ -3745,7 +3765,7 @@ function viewSettings() {
     + grp('src', '🔎 Источники и ключи', A[1] + A[2] + A[3] + A[4] + A[5])
     + grp('parse', '⚡ Автоматический разбор', matchHtml())
     + grp('view', '🎨 Вид', A[0] + A[12])
-    + grp('tools', '🧰 Инструменты', A[6] + A[7] + A[8] + A[11])
+    + grp('tools', '🧰 Инструменты', A[6] + A[7] + A[8] + A[11] + ytCfgHtml())
     + grp('ser', '📚 Серии и франшизы', serCfgHtml())
     + grp('debug', '🐞 Отладка', dbgSecHtml())
     + grp('danger', '⚠ Опасная зона', A[13]);
@@ -4389,16 +4409,14 @@ const ACT = {
     drawMergeCompare();
   },
   clearAdded: () => { S.set.f.addedFrom = ''; S.set.f.addedTo = ''; saveSet(); libRefilter(); },
-  shYoutube: async () => {
-    const n = (($('#f_name') || {}).value || '').trim(); if (!n) return toast('Сначала введите название');
-    const qs = [n, n + ' gameplay', n + ' walkthrough'];
-    const r = await askChoose({ title: 'YouTube: что искать', items: [{ id: '0', label: qs[0], sub: 'просто название', ico: '▶' }, { id: '1', label: qs[1], ico: '▶' }, { id: '2', label: qs[2], ico: '▶' }] });
-    if (r === null) return; openYoutube(qs[+r] || n);
-  },
+  shYoutube: async () => { const n = (($('#f_name') || {}).value || '').trim(); if (!n) return toast('Сначала введите название'); await ytAsk(n); },
+  rsYoutube: t => ytAsk(t.dataset.t || ''),
+  rsWiki: t => openWiki(t.dataset.t || ''),
+  cfgYt: async t => { const v = t.dataset.v; if (v === 'custom') { const n = await promptBox('Имя пакета приложения YouTube (например app.revanced.android.youtube)', S.set.ytPkg || ''); if (n === null) return; S.set.ytPkg = String(n).trim(); S.set.ytApp = S.set.ytPkg ? 'custom' : 'auto'; } else S.set.ytApp = v; saveSet(); render(); },
   shSrcLine: () => { const d = S.sheet && S.sheet.draft; if (!d || !d.srcLine) return; const pr = parseLine(d.srcLine); S.retGame = { id: d.id, tab: S.tab }; closeSheet(); S.pending = null; S.search.q = pr ? pr.text : d.srcLine; S.search.src = S.set.mainSrc; S.search.mode = 'search'; fClear(S.search.f); S.tab = 'search'; render(); runSearch(true); },
   animToggle: () => { S.set.anim = !animOn(); S.set.animSet = true; saveSet(); render(); },
   hapticToggle: () => { S.set.haptic = S.set.haptic === false; saveSet(); if (S.set.haptic) buzz(30); render(); },
-  shWiki: () => { const n = (($('#f_name') || {}).value || '').trim(); if (!n) return toast('Сначала введите название'); openExternal('https://www.google.com/search?q=' + encodeURIComponent(n + ' wiki')); },
+  shWiki: () => { const n = (($('#f_name') || {}).value || '').trim(); if (!n) return toast('Сначала введите название'); openWiki(n); },
   mgDo: () => openMergePreview(),
   mgGo: async () => { const n = S.mg.ids.filter(i => !String(i).startsWith('virt_')).length - 1; const snap = takeSnap(); try { await applyMerge(S.mg); } catch (e) { return toast(e.message); } const rf = S.mgRefresh; S.mg = null; S.mgRefresh = false; S.mgVirt = null; closeSheet(); toastUndo(rf ? 'Данные применены' : 'Объединено, удалено карточек: ' + n, snap); renderKeep(); },
   statGo: t => { // график статистики: открыть список игр с этим фильтром

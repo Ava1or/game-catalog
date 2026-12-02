@@ -1389,5 +1389,12 @@
  "В карточке игры кнопка ✋ отмечает серию или франшизу как указанную вручную и правильную; выбор серии или франшизы в карточке отмечает её сам. При сверке серий, франшиз и всех игр с IGDB такие значения можно пропускать. Если в проверке есть отмеченные игры, программа спросит ещё раз.": "In the game card, the ✋ button marks a series or franchise as set manually and correct; choosing a series or franchise in the card marks it automatically. When checking series, franchises and all games against IGDB, such values can be skipped. If the check includes marked games, the app asks again.",
  "Серия отмечена как указанная вручную: при проверках пропускается": "Series marked as set manually: checks will skip it",
  "Франшиза отмечена как указанная вручную: при проверках пропускается": "Franchise marked as set manually: checks will skip it",
- "Нужен хотя бы один тип": "At least one type is required"
+ "Нужен хотя бы один тип": "At least one type is required",
+ "Открытие YouTube": "Opening YouTube",
+ "Какое приложение открывает кнопка YouTube в карточке игры (только в приложении Android). Если выбранного приложения нет на телефоне, откроется браузер. «Авто»: сначала ReVanced, потом оригинальный YouTube, потом любое приложение, открывающее такие ссылки.": "Which app the YouTube button in the game card opens (Android app only). If the chosen app is not on the phone, the browser opens. “Auto”: ReVanced first, then the original YouTube, then any app that opens such links.",
+ "Авто": "Auto",
+ "Оригинальный YouTube": "Original YouTube",
+ "Только браузер": "Browser only",
+ "Свой пакет": "Custom package",
+ "Имя пакета приложения YouTube (например app.revanced.android.youtube)": "YouTube app package name (for example app.revanced.android.youtube)"
 }

@@ -33,3 +33,12 @@ if 'android.permission.VIBRATE' not in s:
         print('::error::В манифесте не найден тег application'); sys.exit(1)
     s = s.replace('<application', '<uses-permission android:name="android.permission.VIBRATE" />\n    <application', 1)
     open(p, 'w', encoding='utf-8').write(s)
+
+# видимость приложений YouTube (на Android 11+ без этого они не находятся): оригинал и популярные ReVanced
+s = open(p, encoding='utf-8').read()
+if '<queries>' not in s:
+    if '<application' not in s:
+        print('::error::В манифесте не найден тег application'); sys.exit(1)
+    q = '<queries>\n        <package android:name="com.google.android.youtube" />\n        <package android:name="app.revanced.android.youtube" />\n        <package android:name="app.rvx.android.youtube" />\n        <package android:name="com.vanced.android.youtube" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" android:host="www.youtube.com" />\n        </intent>\n    </queries>\n    '
+    s = s.replace('<application', q + '<application', 1)
+    open(p, 'w', encoding='utf-8').write(s)
